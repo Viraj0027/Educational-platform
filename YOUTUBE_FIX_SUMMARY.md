@@ -32,10 +32,10 @@
 ### Backend (.env file)
 Verify these variables are set in `backend/.env`:
 ```
-YOUTUBE_API_KEY=AIzaSyAyDivaoobNyiQXKtA8AuFjEmXcdlrA59M
+YOUTUBE_API_KEY=your-youtube-key
 MONGO_URI=mongodb://localhost:27017/educational-platform
-JWT_SECRET=Viraj@2723
-GEMINI_API_KEY=AIzaSyANEK1VDe7HRBMXqhgcM1NA0C5SNtL4ef4
+JWT_SECRET=use-a-long-random-value
+GEMINI_API_KEY=your-gemini-key
 PORT=5001
 ```
 
