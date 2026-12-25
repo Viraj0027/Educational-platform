@@ -1,18 +1,9 @@
-const { GoogleGenerativeAI } = require('@google/generative-ai');
+const { generateText, generateJson } = require('../utils/gemini');
+const extractText = require('../utils/extractText');
 const multer = require('multer');
 
-// Configure multer for file uploads
-const storage = multer.diskStorage({
-    destination: function (req, file, cb) {
-        cb(null, 'uploads/voice-interview/');
-    },
-    filename: function (req, file, cb) {
-        cb(null, Date.now() + '-' + file.originalname);
-    }
-});
-
 const upload = multer({ 
-    storage: storage,
+    storage: multer.memoryStorage(),
     fileFilter: (req, file, cb) => {
         const allowedTypes = ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'text/plain'];
         if (allowedTypes.includes(file.mimetype)) {
@@ -45,13 +36,6 @@ exports.analyzeResume = async (req, res) => {
                 "What questions do you have for us about this position?"
             ];
             
-            // Clean up uploaded file
-            try {
-                const fs = require('fs');
-                fs.unlinkSync(req.file.path);
-            } catch (cleanupError) {
-                console.error('Error cleaning up file:', cleanupError);
-            }
             
             return res.json({
                 success: true,
@@ -60,36 +44,12 @@ exports.analyzeResume = async (req, res) => {
             });
         }
 
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        
         // Read the uploaded file content
-        const fs = require('fs');
-        const path = require('path');
-        const filePath = req.file.path;
         
         let resumeContent = '';
         
         try {
-            if (req.file.mimetype === 'text/plain') {
-                resumeContent = fs.readFileSync(filePath, 'utf8');
-            } else if (req.file.mimetype === 'application/pdf') {
-                // For PDF files, try to extract text using a simple approach
-                // In production, you would use pdf-parse library
-                resumeContent = `PDF Resume: ${req.file.originalname}
-                
-This is a PDF resume file. The content extraction is simplified for this demo. In a production environment, you would use a proper PDF parsing library like pdf-parse to extract the actual text content.
-
-For now, I'll generate general interview questions suitable for undergraduate students.`;
-            } else if (req.file.mimetype === 'application/msword' || req.file.mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
-                // For DOC/DOCX files
-                resumeContent = `Word Document Resume: ${req.file.originalname}
-                
-This is a Word document resume file. The content extraction is simplified for this demo. In a production environment, you would use a library like mammoth to extract the actual text content.
-
-For now, I'll generate general interview questions suitable for undergraduate students.`;
-            } else {
-                resumeContent = `Resume file: ${req.file.originalname} (${req.file.mimetype})`;
-            }
+            resumeContent = await extractText(req.file.buffer, req.file.originalname);
         } catch (readError) {
             console.error('Error reading file:', readError);
             resumeContent = `Resume file: ${req.file.originalname}`;
@@ -118,20 +78,10 @@ Generate 5 interview questions in JSON format:
   ]
 }`;
 
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-        const result = await model.generateContent(prompt);
-        const response = await result.response;
-        const text = response.text();
-
         // Parse the JSON response
         let questions;
         try {
-            const jsonMatch = text.match(/\{[\s\S]*\}/);
-            if (jsonMatch) {
-                questions = JSON.parse(jsonMatch[0]);
-            } else {
-                throw new Error('No JSON found in response');
-            }
+            questions = await generateJson(prompt);
         } catch (parseError) {
             console.error('Error parsing AI response:', parseError);
             // Fallback questions
@@ -160,12 +110,6 @@ Generate 5 interview questions in JSON format:
             };
         }
 
-        // Clean up uploaded file
-        try {
-            fs.unlinkSync(filePath);
-        } catch (cleanupError) {
-            console.error('Error cleaning up file:', cleanupError);
-        }
 
         res.json({
             success: true,
@@ -176,15 +120,6 @@ Generate 5 interview questions in JSON format:
     } catch (error) {
         console.error('Error analyzing resume:', error);
         
-        // Clean up uploaded file if it exists
-        if (req.file && req.file.path) {
-            try {
-                const fs = require('fs');
-                fs.unlinkSync(req.file.path);
-            } catch (cleanupError) {
-                console.error('Error cleaning up file:', cleanupError);
-            }
-        }
         
         // Return fallback questions instead of error
         const fallbackQuestions = [
@@ -219,8 +154,6 @@ exports.generateFeedback = async (req, res) => {
             });
         }
 
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-
         // Create feedback prompt
         const interviewData = questions.map((question, index) => 
             `Q${index + 1}: ${question}\nA${index + 1}: ${answers[index].answer}`
@@ -240,10 +173,7 @@ ${interviewData}
 
 Provide feedback in a friendly, mentor-like tone that helps the student improve their interview skills.`;
 
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-        const result = await model.generateContent(prompt);
-        const response = await result.response;
-        const feedback = response.text();
+        const feedback = await generateText(prompt);
 
         res.json({
             success: true,

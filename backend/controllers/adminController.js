@@ -2,8 +2,9 @@ const User = require('../models/User');
 const Course = require('../models/Course');
 const Internship = require('../models/Internship');
 const Publication = require('../models/Publication');
-const Quiz = require('../models/Quiz');
+const { Quiz } = require('../models/Quiz');
 const Resource = require('../models/Resource');
+const Result = require('../models/Result');
 
 // Get dashboard statistics
 exports.getDashboardStats = async (req, res) => {
@@ -70,7 +71,7 @@ exports.getAllUsers = async (req, res) => {
         }
 
         const users = await User.find(filter)
-            .select('-password')
+            .select('-password -profile -profilePicture')
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(parseInt(limit));
@@ -127,7 +128,8 @@ exports.updateUser = async (req, res) => {
 
         await user.save();
 
-        res.json({ message: 'User updated successfully', user });
+        const { password, ...safeUser } = user.toObject();
+        res.json({ message: 'User updated successfully', user: safeUser });
     } catch (error) {
         console.error('Error updating user:', error);
         res.status(500).json({ error: 'Failed to update user' });
@@ -149,6 +151,7 @@ exports.deleteUser = async (req, res) => {
             return res.status(400).json({ error: 'Cannot delete admin users' });
         }
 
+        await Result.deleteMany({ user: userId });
         await User.findByIdAndDelete(userId);
         res.json({ message: 'User deleted successfully' });
     } catch (error) {
@@ -238,50 +241,6 @@ exports.getSystemLogs = async (req, res) => {
     } catch (error) {
         console.error('Error fetching system logs:', error);
         res.status(500).json({ error: 'Failed to fetch system logs' });
-    }
-};
-
-// Create admin user
-exports.createAdminUser = async (req, res) => {
-    try {
-        const { email, password, firstName, lastName } = req.body;
-
-        // Check if admin already exists
-        const existingAdmin = await User.findOne({ role: 'admin' });
-        if (existingAdmin) {
-            return res.status(400).json({ error: 'Admin user already exists' });
-        }
-
-        // Check if email already exists
-        const existingUser = await User.findOne({ email });
-        if (existingUser) {
-            return res.status(400).json({ error: 'Email already exists' });
-        }
-
-        const adminUser = new User({
-            email,
-            password,
-            role: 'admin',
-            firstName: firstName || 'Admin',
-            lastName: lastName || 'User',
-            isActive: true
-        });
-
-        await adminUser.save();
-
-        res.status(201).json({ 
-            message: 'Admin user created successfully',
-            user: {
-                id: adminUser._id,
-                email: adminUser.email,
-                role: adminUser.role,
-                firstName: adminUser.firstName,
-                lastName: adminUser.lastName
-            }
-        });
-    } catch (error) {
-        console.error('Error creating admin user:', error);
-        res.status(500).json({ error: 'Failed to create admin user' });
     }
 };
 

@@ -1,572 +1,247 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Mic, Square, Volume2 } from 'lucide-react';
 import api from '../api';
-import './MockInterview.css';
+import { PageHead } from './AppShell.jsx';
+import { FileDrop, Notice, Spinner, toast } from '../ui/index.jsx';
+
+const SETUP = { jobRole: '', companyName: '', experienceLevel: 'entry', technicalSkills: '' };
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+const formatTime = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+const speak = text => {
+    if (!window.speechSynthesis) return;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+};
+
+const fallbackQuestions = ({ companyName, technicalSkills }) => [
+    'Tell me about yourself and your relevant experience.',
+    'Walk me through a technical project you have worked on.',
+    'Which programming languages are you most comfortable with?',
+    'How do you approach a complex technical problem?',
+    `Describe your experience with ${technicalSkills || 'the tools this role needs'}.`,
+    'How have you worked with databases?',
+    `Why are you interested in this position at ${companyName}?`
+];
 
 const MockInterview = () => {
-    const [interviewStage, setInterviewStage] = useState('setup'); // setup, interview, review
-    const [jobRole, setJobRole] = useState('');
-    const [companyName, setCompanyName] = useState('');
-    const [experienceLevel, setExperienceLevel] = useState('entry');
-    const [resumeFile, setResumeFile] = useState(null);
-    const [resumeFileName, setResumeFileName] = useState('');
-    const [technicalSkills, setTechnicalSkills] = useState('');
+    const [stage, setStage] = useState('setup'); // setup, interview, review
+    const [setup, setSetup] = useState(SETUP);
+    const [resume, setResume] = useState(null);
     const [questions, setQuestions] = useState([]);
-    const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
     const [answers, setAnswers] = useState([]);
-    const [currentAnswer, setCurrentAnswer] = useState('');
-    const [isRecording, setIsRecording] = useState(false);
-    const [isProcessing, setIsProcessing] = useState(false);
-    const [interviewFeedback, setInterviewFeedback] = useState(null);
-    const [questionFeedback, setQuestionFeedback] = useState(null);
-    const [timeSpent, setTimeSpent] = useState(0);
-    const [overallScore, setOverallScore] = useState(0);
-
+    const [index, setIndex] = useState(0);
+    const [answer, setAnswer] = useState('');
+    const [verdict, setVerdict] = useState(null); // feedback on the current answer
+    const [report, setReport] = useState(null);
+    const [recording, setRecording] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [seconds, setSeconds] = useState(0);
     const recognitionRef = useRef(null);
-    const synthesisRef = useRef(null);
-    const timerRef = useRef(null);
-    const fileInputRef = useRef(null);
+    const last = index === questions.length - 1;
 
-    // Initialize speech recognition and synthesis
     useEffect(() => {
-        if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
-            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-            recognitionRef.current = new SpeechRecognition();
-            recognitionRef.current.continuous = true;
-            recognitionRef.current.interimResults = true;
-            recognitionRef.current.lang = 'en-US';
+        if (stage !== 'interview') return undefined;
+        const timer = setInterval(() => setSeconds(s => s + 1), 1000);
+        return () => clearInterval(timer);
+    }, [stage]);
 
-            recognitionRef.current.onresult = (event) => {
-                let interimTranscript = '';
-                for (let i = event.resultIndex; i < event.results.length; i++) {
-                    const transcript = event.results[i][0].transcript;
-                    if (event.results[i].isFinal) {
-                        setCurrentAnswer(prev => prev + transcript + ' ');
-                    } else {
-                        interimTranscript += transcript;
-                    }
-                }
-            };
-
-            recognitionRef.current.onerror = (event) => {
-                console.error('Speech recognition error:', event.error);
-            };
-        }
-
-        if ('speechSynthesis' in window) {
-            synthesisRef.current = window.speechSynthesis;
-        }
-
-        return () => {
-            if (recognitionRef.current) {
-                recognitionRef.current.stop();
-            }
-            if (synthesisRef.current) {
-                synthesisRef.current.cancel();
-            }
-            if (timerRef.current) {
-                clearInterval(timerRef.current);
-            }
-        };
+    useEffect(() => () => {
+        recognitionRef.current?.stop();
+        window.speechSynthesis?.cancel();
     }, []);
 
-    // Handle resume file upload
-    const handleResumeUpload = (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            if (file.type === 'application/pdf' || file.type === 'application/msword' || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
-                setResumeFile(file);
-                setResumeFileName(file.name);
-            } else {
-                alert('Please upload a PDF or Word document');
-                if (fileInputRef.current) fileInputRef.current.value = '';
-            }
-        }
-    };
+    const onSetup = e => setSetup({ ...setup, [e.target.name]: e.target.value });
 
-    // Start interview
-    const handleStartInterview = async () => {
-        if (!jobRole.trim() || !companyName.trim()) {
-            alert('Please enter job role and company name');
-            return;
-        }
-
-        setIsProcessing(true);
+    const start = async e => {
+        e.preventDefault();
+        setBusy(true);
+        let list;
         try {
-            const formData = new FormData();
-            formData.append('jobRole', jobRole);
-            formData.append('companyName', companyName);
-            formData.append('experienceLevel', experienceLevel);
-            formData.append('technicalSkills', technicalSkills);
-            formData.append('numberOfQuestions', 7);
-            if (resumeFile) {
-                formData.append('resume', resumeFile);
-            }
-
-            const response = await api.post('/ai/mock-interview/generate-questions', formData, {
-                headers: {
-                    'Content-Type': 'multipart/form-data'
-                }
-            });
-
-            if (response.status === 200 && response.data.questions) {
-                setQuestions(response.data.questions);
-                setAnswers(new Array(response.data.questions.length).fill(''));
-                setCurrentQuestionIndex(0);
-                setInterviewStage('interview');
-                speakQuestion(response.data.questions[0]);
-                startTimer();
-            }
-        } catch (error) {
-            console.error('Error generating questions:', error);
-            // Fallback questions with technical skills focus
-            const fallbackQuestions = [
-                "Tell me about yourself and your relevant experience.",
-                "Can you walk us through a technical project you've worked on?",
-                "What programming languages are you most proficient in?",
-                "How do you approach solving complex technical problems?",
-                "Describe your experience with " + (technicalSkills || "relevant technologies") + ".",
-                "Tell me about your experience with databases and data management.",
-                "Why are you interested in this position at " + companyName + "?",
-            ];
-            setQuestions(fallbackQuestions);
-            setAnswers(new Array(fallbackQuestions.length).fill(''));
-            setCurrentQuestionIndex(0);
-            setInterviewStage('interview');
-            speakQuestion(fallbackQuestions[0]);
-            startTimer();
-        } finally {
-            setIsProcessing(false);
+            const body = new FormData();
+            Object.entries(setup).forEach(([k, v]) => body.append(k, v));
+            body.append('numberOfQuestions', 7);
+            if (resume) body.append('resume', resume);
+            list = (await api.post('/ai/mock-interview/generate-questions', body)).data.questions;
+        } catch (err) {
+            console.error('Error generating questions:', err);
+            toast('Tailored questions are unavailable, so we’re using standard ones.', 'bad');
+            list = fallbackQuestions(setup);
         }
+        setQuestions(list);
+        setAnswers(list.map(() => ''));
+        setIndex(0);
+        setSeconds(0);
+        setAnswer('');
+        setVerdict(null);
+        setBusy(false);
+        setStage('interview');
+        speak(list[0]);
     };
 
-    // Speak question
-    const speakQuestion = (question) => {
-        if (synthesisRef.current) {
-            synthesisRef.current.cancel();
-            const utterance = new SpeechSynthesisUtterance(question);
-            utterance.rate = 1;
-            utterance.pitch = 1;
-            synthesisRef.current.speak(utterance);
-        }
-    };
-
-    // Start timer
-    const startTimer = () => {
-        let seconds = 0;
-        timerRef.current = setInterval(() => {
-            seconds++;
-            setTimeSpent(seconds);
-        }, 1000);
-    };
-
-    // Start recording
-    const startRecording = () => {
-        if (recognitionRef.current) {
-            setCurrentAnswer('');
-            setIsRecording(true);
-            recognitionRef.current.start();
-        }
-    };
-
-    // Stop recording
     const stopRecording = () => {
-        if (recognitionRef.current) {
-            recognitionRef.current.stop();
-            setIsRecording(false);
-        }
+        recognitionRef.current?.stop();
+        setRecording(false);
     };
 
-    // Submit answer
-    const handleSubmitAnswer = async () => {
-        if (!currentAnswer.trim()) {
-            alert('Please provide an answer');
-            return;
-        }
+    const startRecording = () => {
+        window.speechSynthesis?.cancel();
+        const recognition = new SpeechRecognition();
+        recognition.continuous = true;
+        recognition.lang = 'en-US';
+        recognition.onresult = event => {
+            for (let i = event.resultIndex; i < event.results.length; i++) {
+                if (event.results[i].isFinal) setAnswer(prev => `${prev}${event.results[i][0].transcript.trim()} `);
+            }
+        };
+        recognition.onerror = event => {
+            if (event.error === 'aborted' || event.error === 'no-speech') return;
+            toast(event.error === 'not-allowed' ? 'Allow microphone access to record, or type your answer.' : 'Recording stopped. You can type your answer instead.', 'bad');
+        };
+        recognition.onend = () => setRecording(false);
+        recognitionRef.current = recognition;
+        recognition.start();
+        setRecording(true);
+    };
 
-        setIsProcessing(true);
+    const finish = async finalAnswers => {
+        stopRecording();
+        window.speechSynthesis?.cancel();
+        setBusy(true);
         try {
-            const response = await api.post('/ai/mock-interview/evaluate-answer', {
-                question: questions[currentQuestionIndex],
-                answer: currentAnswer,
-                jobRole,
-                companyName,
-                technicalSkills,
-                experienceLevel
-            });
-
-            if (response.status === 200) {
-                const feedback = response.data;
-                setQuestionFeedback(feedback);
-
-                // Update answers
-                const newAnswers = [...answers];
-                newAnswers[currentQuestionIndex] = currentAnswer;
-                setAnswers(newAnswers);
-
-                // Move to next question or finish
-                if (currentQuestionIndex < questions.length - 1) {
-                    setTimeout(() => {
-                        setCurrentQuestionIndex(currentQuestionIndex + 1);
-                        setCurrentAnswer('');
-                        setQuestionFeedback(null);
-                        speakQuestion(questions[currentQuestionIndex + 1]);
-                    }, 2000);
-                } else {
-                    finishInterview(newAnswers);
-                }
-            }
-        } catch (error) {
-            console.error('Error evaluating answer:', error);
-            alert('Failed to evaluate answer. Skipping to next question.');
-            if (currentQuestionIndex < questions.length - 1) {
-                setCurrentQuestionIndex(currentQuestionIndex + 1);
-                setCurrentAnswer('');
-                setQuestionFeedback(null);
-            } else {
-                finishInterview(answers);
-            }
+            const { data } = await api.post('/ai/mock-interview/generate-report', { ...setup, questions, answers: finalAnswers, timeSpent: seconds });
+            setReport(data);
+            if (!data.saved) toast('This report could not be saved to your progress.', 'bad');
+        } catch (err) {
+            console.error('Error generating report:', err);
+            setReport(null);
         } finally {
-            setIsProcessing(false);
+            setBusy(false);
+            setStage('review');
         }
     };
 
-    // Finish interview
-    const finishInterview = async (finalAnswers) => {
-        setIsProcessing(true);
+    const advance = finalAnswers => {
+        if (last) return finish(finalAnswers);
+        setIndex(index + 1);
+        setAnswer('');
+        setVerdict(null);
+        speak(questions[index + 1]);
+    };
+
+    const save = text => {
+        const next = answers.map((a, i) => (i === index ? text : a));
+        setAnswers(next);
+        return next;
+    };
+
+    const submit = async () => {
+        stopRecording();
+        setBusy(true);
+        save(answer.trim());
         try {
-            const response = await api.post('/ai/mock-interview/generate-report', {
-                jobRole,
-                companyName,
-                technicalSkills,
-                experienceLevel,
-                questions,
-                answers: finalAnswers,
-                timeSpent
-            });
-
-            if (response.status === 200) {
-                setInterviewFeedback(response.data);
-                setOverallScore(response.data.overallScore || 0);
-            }
-        } catch (error) {
-            console.error('Error generating report:', error);
-            setInterviewFeedback({
-                overallScore: 75,
-                strengths: ['Good communication', 'Relevant technical knowledge', 'Problem-solving approach'],
-                improvements: ['Provide more specific technical examples', 'Practice time management', 'Deepen technical expertise'],
-                recommendations: ['Practice more technical questions', 'Review advanced concepts in ' + (technicalSkills || 'your field'), 'Work on real-world projects'],
-                nextSteps: ['Review technical fundamentals', 'Practice system design questions', 'Build more projects']
-            });
+            const { data } = await api.post('/ai/mock-interview/evaluate-answer', { ...setup, question: questions[index], answer });
+            setVerdict(data);
+        } catch (err) {
+            console.error('Error evaluating answer:', err);
+            setVerdict({ failed: true });
         } finally {
-            setIsProcessing(false);
-            setInterviewStage('review');
-            if (timerRef.current) clearInterval(timerRef.current);
+            setBusy(false);
         }
     };
 
-    // Skip question
-    const handleSkipQuestion = () => {
-        if (currentQuestionIndex < questions.length - 1) {
-            const newAnswers = [...answers];
-            newAnswers[currentQuestionIndex] = 'Skipped';
-            setAnswers(newAnswers);
-            setCurrentQuestionIndex(currentQuestionIndex + 1);
-            setCurrentAnswer('');
-            setQuestionFeedback(null);
-            speakQuestion(questions[currentQuestionIndex + 1]);
-        } else {
-            finishInterview(answers);
-        }
-    };
+    const skip = () => { stopRecording(); advance(save('')); };
 
-    // Format time
-    const formatTime = (seconds) => {
-        const mins = Math.floor(seconds / 60);
-        const secs = seconds % 60;
-        return `${mins}:${secs.toString().padStart(2, '0')}`;
-    };
-
-    return (
-        <div className="mock-interview">
-            <div className="section-header">
-                <h1 className="section-title">Mock Interview Practice</h1>
-                <p className="section-subtitle">Practice interviews with AI-powered questions and feedback</p>
-            </div>
-
-            {interviewStage === 'setup' && (
-                <div className="setup-section">
-                    <h2>Configure Your Mock Interview</h2>
-                    <div className="setup-grid">
-                        <div className="input-group">
-                            <label htmlFor="jobRole">Job Role/Position</label>
-                            <input
-                                id="jobRole"
-                                type="text"
-                                value={jobRole}
-                                onChange={(e) => setJobRole(e.target.value)}
-                                placeholder="e.g., Software Engineer, Data Scientist"
-                                className="input-field"
-                            />
-                        </div>
-
-                        <div className="input-group">
-                            <label htmlFor="company">Company Name</label>
-                            <input
-                                id="company"
-                                type="text"
-                                value={companyName}
-                                onChange={(e) => setCompanyName(e.target.value)}
-                                placeholder="e.g., Google, Microsoft, Startup ABC"
-                                className="input-field"
-                            />
-                        </div>
-
-                        <div className="input-group">
-                            <label htmlFor="experience">Experience Level</label>
-                            <select
-                                id="experience"
-                                value={experienceLevel}
-                                onChange={(e) => setExperienceLevel(e.target.value)}
-                                className="input-field"
-                            >
-                                <option value="entry">Entry Level (0-2 years)</option>
-                                <option value="mid">Mid-Level (2-5 years)</option>
-                                <option value="senior">Senior Level (5+ years)</option>
+    if (stage === 'setup') {
+        return (
+            <>
+                <PageHead title="Mock interview">Seven questions for the role you want, with a score and advice on every answer.</PageHead>
+                <form className="card stack" onSubmit={start}>
+                    <div className="form-grid">
+                        <div className="field"><label htmlFor="jobRole">Job role</label><input id="jobRole" name="jobRole" className="input" placeholder="Software engineer" required value={setup.jobRole} onChange={onSetup} /></div>
+                        <div className="field"><label htmlFor="companyName">Company</label><input id="companyName" name="companyName" className="input" placeholder="Infosys" required value={setup.companyName} onChange={onSetup} /></div>
+                        <div className="field">
+                            <label htmlFor="experienceLevel">Experience</label>
+                            <select id="experienceLevel" name="experienceLevel" className="input" value={setup.experienceLevel} onChange={onSetup}>
+                                <option value="entry">Entry level (0–2 years)</option>
+                                <option value="mid">Mid level (2–5 years)</option>
+                                <option value="senior">Senior (5+ years)</option>
                             </select>
                         </div>
-
-                        <div className="input-group">
-                            <label htmlFor="skills">Technical Skills (comma-separated)</label>
-                            <input
-                                id="skills"
-                                type="text"
-                                value={technicalSkills}
-                                onChange={(e) => setTechnicalSkills(e.target.value)}
-                                placeholder="e.g., Java, Python, React, Spring Boot, AWS"
-                                className="input-field"
-                            />
-                        </div>
-
-                        <div className="input-group resume-upload">
-                            <label htmlFor="resume">Upload Your Resume (Optional)</label>
-                            <div className="resume-upload-box">
-                                <input
-                                    ref={fileInputRef}
-                                    id="resume"
-                                    type="file"
-                                    accept=".pdf,.doc,.docx"
-                                    onChange={handleResumeUpload}
-                                    className="file-input"
-                                />
-                                <label htmlFor="resume" className="upload-label">
-                                    <span className="upload-icon">📄</span>
-                                    <span className="upload-text">
-                                        {resumeFileName ? `✓ ${resumeFileName}` : 'Click to upload resume (PDF/DOC)'}
-                                    </span>
-                                </label>
-                            </div>
-                        </div>
+                        <div className="field"><label htmlFor="technicalSkills">Skills (optional)</label><input id="technicalSkills" name="technicalSkills" className="input" placeholder="Java, React, AWS" value={setup.technicalSkills} onChange={onSetup} /></div>
                     </div>
-
-                    <button
-                        onClick={handleStartInterview}
-                        disabled={isProcessing || !jobRole.trim() || !companyName.trim()}
-                        className="start-btn"
-                    >
-                        {isProcessing ? (
-                            <>
-                                <span className="spinner"></span>
-                                Generating Questions...
-                            </>
-                        ) : (
-                            'Start Mock Interview'
-                        )}
-                    </button>
-
-                    <div className="interview-tips">
-                        <h3>Interview Tips</h3>
-                        <ul>
-                            <li>Find a quiet place to practice</li>
-                            <li>Speak clearly and maintain good pace</li>
-                            <li>Provide specific technical examples from your projects</li>
-                            <li>Demonstrate your knowledge of technical skills mentioned</li>
-                            <li>Keep answers concise but comprehensive with technical details</li>
-                            <li>Practice active listening and confidence</li>
-                        </ul>
+                    <div className="field">
+                        <span className="field-label">Resume (optional)</span>
+                        <FileDrop id="interview-resume" file={resume} onFile={setResume} accept=".pdf,.docx,.txt" hint="PDF, DOCX or TXT. Questions will refer to it." />
                     </div>
+                    <div className="row">
+                        <button className="btn btn-primary btn-lg" disabled={busy || !setup.jobRole.trim() || !setup.companyName.trim()}>{busy ? <><Spinner /> Writing your questions…</> : 'Start interview'}</button>
+                        <span className="hint">Questions are read aloud, so check your volume.</span>
+                    </div>
+                </form>
+            </>
+        );
+    }
+
+    if (stage === 'interview') {
+        return (
+            <>
+                <div className="stack-sm">
+                    <div className="row row-between"><strong>Question {index + 1} of {questions.length}</strong><span className="muted" aria-label="Time spent">{formatTime(seconds)}</span></div>
+                    <div className="meter"><span style={{ width: `${((index + 1) / questions.length) * 100}%` }} /></div>
                 </div>
-            )}
-
-            {interviewStage === 'interview' && questions.length > 0 && (
-                <div className="interview-section">
-                    <div className="interview-progress">
-                        <div className="progress-bar">
-                            <div 
-                                className="progress-fill" 
-                                style={{ width: `${((currentQuestionIndex + 1) / questions.length) * 100}%` }}
-                            ></div>
-                        </div>
-                        <p className="progress-text">
-                            Question {currentQuestionIndex + 1} of {questions.length}
-                        </p>
-                    </div>
-
-                    <div className="timer">Time: {formatTime(timeSpent)}</div>
-
-                    <div className="question-card">
-                        <h3 className="question-title">{questions[currentQuestionIndex]}</h3>
-                    </div>
-
-                    <div className="answer-section">
-                        <div className="transcript-box">
-                            <h4>Your Answer:</h4>
-                            <div className="transcript-content">
-                                {currentAnswer || <p className="placeholder">Your speech will appear here...</p>}
-                            </div>
-                        </div>
-
-                        <div className="recording-controls">
-                            {!isRecording ? (
-                                <button onClick={startRecording} className="record-btn">
-                                    Start Recording
-                                </button>
-                            ) : (
-                                <button onClick={stopRecording} className="stop-record-btn">
-                                    Stop Recording
-                                </button>
-                            )}
-                        </div>
-
-                        <div className="action-buttons">
-                            <button
-                                onClick={handleSubmitAnswer}
-                                disabled={isProcessing || !currentAnswer.trim()}
-                                className="submit-btn"
-                            >
-                                {isProcessing ? (
-                                    <>
-                                        <span className="spinner"></span>
-                                        Evaluating...
-                                    </>
-                                ) : (
-                                    'Submit Answer'
-                                )}
-                            </button>
-
-                            <button
-                                onClick={handleSkipQuestion}
-                                disabled={isProcessing}
-                                className="skip-btn"
-                            >
-                                Skip Question
-                            </button>
-                        </div>
-
-                        {questionFeedback && (
-                            <div className="feedback-box">
-                                <h4>Feedback</h4>
-                                <p><strong>Score:</strong> {questionFeedback.score}/10</p>
-                                <p><strong>Feedback:</strong> {questionFeedback.feedback}</p>
-                                {questionFeedback.suggestions && (
-                                    <p><strong>Suggestions:</strong> {questionFeedback.suggestions}</p>
-                                )}
-                            </div>
+                <section className="iv-question stack">
+                    <h2>{questions[index]}</h2>
+                    <div><button className="btn btn-sm btn-secondary" style={{ color: 'var(--ink)' }} onClick={() => speak(questions[index])}><Volume2 size={17} /> Hear it again</button></div>
+                </section>
+                {verdict ? (
+                    <div className="stack" aria-live="polite">
+                        {verdict.failed ? <Notice bad>Your answer is saved, but it could not be scored.</Notice> : (
+                            <section className={`card verdict ${verdict.score < 5 ? 'verdict-low' : ''}`}>
+                                <p className={`score ${verdict.score < 5 ? 'score-low' : ''}`}>{verdict.score}<small>/10</small></p>
+                                <div className="stack-sm"><p>{verdict.feedback}</p>{verdict.suggestions && <p><strong>Try this:</strong> {verdict.suggestions}</p>}</div>
+                            </section>
                         )}
+                        <div><button className="btn btn-primary btn-lg" disabled={busy} onClick={() => advance(answers)}>{busy ? <><Spinner /> Writing your report…</> : last ? 'See report' : 'Next question'}</button></div>
                     </div>
-                </div>
-            )}
-
-            {interviewStage === 'review' && interviewFeedback && (
-                <div className="review-section">
-                    <div className="overall-score">
-                        <div className="score-circle">
-                            <span className="score-value">{overallScore}</span>
-                            <span className="score-label">/100</span>
+                ) : (
+                    <section className="card stack">
+                        <div className="field">
+                            <label htmlFor="answer">Your answer</label>
+                            <textarea id="answer" className="input" rows="6" value={answer} onChange={e => setAnswer(e.target.value)} placeholder={SpeechRecognition ? 'Record your answer or type it here' : 'Type your answer here'} />
                         </div>
-                        <div className="score-text">
-                            <h3>Interview Complete</h3>
-                            <p>Total Time: {formatTime(timeSpent)}</p>
+                        <div className="row">
+                            <button className="btn btn-primary" disabled={busy || !answer.trim()} onClick={submit}>{busy ? <><Spinner /> Working…</> : 'Submit answer'}</button>
+                            {SpeechRecognition && (recording
+                                ? <button className="btn btn-danger" onClick={stopRecording}><Square size={16} /> Stop recording</button>
+                                : <button className="btn btn-secondary" disabled={busy} onClick={startRecording}><Mic size={17} /> Record</button>)}
+                            <button className="btn btn-quiet" disabled={busy} onClick={skip}>Skip</button>
+                            {recording && <span className="recording" role="status">Listening…</span>}
                         </div>
-                    </div>
+                    </section>
+                )}
+            </>
+        );
+    }
 
-                    <div className="feedback-sections">
-                        {interviewFeedback.strengths && (
-                            <div className="feedback-card strengths">
-                                <h4>Your Strengths</h4>
-                                <ul>
-                                    {interviewFeedback.strengths.map((strength, idx) => (
-                                        <li key={idx}>{strength}</li>
-                                    ))}
-                                </ul>
-                            </div>
-                        )}
+    const lists = report && [['Strengths', report.strengths], ['Improve', report.improvements], ['Recommendations', report.recommendations], ['Next steps', report.nextSteps]].filter(([, items]) => items?.length);
 
-                        {interviewFeedback.improvements && (
-                            <div className="feedback-card improvements">
-                                <h4>Areas to Improve</h4>
-                                <ul>
-                                    {interviewFeedback.improvements.map((improvement, idx) => (
-                                        <li key={idx}>{improvement}</li>
-                                    ))}
-                                </ul>
-                            </div>
-                        )}
-
-                        {interviewFeedback.recommendations && (
-                            <div className="feedback-card recommendations">
-                                <h4>Recommendations</h4>
-                                <ul>
-                                    {interviewFeedback.recommendations.map((rec, idx) => (
-                                        <li key={idx}>{rec}</li>
-                                    ))}
-                                </ul>
-                            </div>
-                        )}
-
-                        {interviewFeedback.nextSteps && (
-                            <div className="feedback-card next-steps">
-                                <h4>Next Steps</h4>
-                                <ul>
-                                    {interviewFeedback.nextSteps.map((step, idx) => (
-                                        <li key={idx}>{step}</li>
-                                    ))}
-                                </ul>
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="answer-review">
-                        <h3>Your Answers Review</h3>
-                        {questions.map((question, idx) => (
-                            <div key={idx} className="answer-item">
-                                <h5>Q{idx + 1}: {question}</h5>
-                                <p><strong>Your Answer:</strong> {answers[idx] || 'Skipped'}</p>
-                            </div>
-                        ))}
-                    </div>
-
-                    <button
-                        onClick={() => {
-                            setInterviewStage('setup');
-                            setJobRole('');
-                            setCompanyName('');
-                            setExperienceLevel('entry');
-                            setTechnicalSkills('');
-                            setResumeFile(null);
-                            setResumeFileName('');
-                            setCurrentAnswer('');
-                            setCurrentQuestionIndex(0);
-                            setTimeSpent(0);
-                            setOverallScore(0);
-                            setInterviewFeedback(null);
-                        }}
-                        className="restart-btn"
-                    >
-                        Start Another Interview
-                    </button>
-                </div>
-            )}
-        </div>
+    return (
+        <>
+            <PageHead title="Your interview report">{setup.jobRole} at {setup.companyName}, {formatTime(seconds)} in total.</PageHead>
+            {report ? (
+                <>
+                    <section className="card report-top"><p className={`score ${report.overallScore < 60 ? 'score-low' : ''}`}>{report.overallScore}<small>/100</small></p><p className="muted">Skipped questions count as zero.</p></section>
+                    <section className="grid-2">{lists.map(([title, items]) => <div key={title} className="card stack-sm"><h2>{title}</h2><ul className="stack-sm">{items.map((t, i) => <li key={i}>{t}</li>)}</ul></div>)}</section>
+                </>
+            ) : <Notice bad>The report could not be generated. Your answers are below.</Notice>}
+            <section className="card stack">
+                <h2>Your answers</h2>
+                <ol className="list">{questions.map((q, i) => <li key={i}><div className="stack-sm"><h3>{q}</h3><p className="muted definition">{answers[i] || 'Skipped'}</p></div></li>)}</ol>
+            </section>
+            <div><button className="btn btn-primary" onClick={() => { setSetup(SETUP); setResume(null); setReport(null); setStage('setup'); }}>Start another interview</button></div>
+        </>
     );
 };
 

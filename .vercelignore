@@ -1,0 +1,7 @@
+**/node_modules
+**/.env
+**/.env.*
+backend/.local-db
+backend/uploads
+frontend/dist
+*.md

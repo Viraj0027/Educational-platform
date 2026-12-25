@@ -1,4 +1,4 @@
-const { GoogleGenerativeAI } = require('@google/generative-ai');
+const { generateText } = require('../utils/gemini');
 
 exports.askQuestion = async (req, res) => {
     try {
@@ -21,49 +21,14 @@ exports.askQuestion = async (req, res) => {
             });
         }
 
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-
         // Create context-aware prompt based on user type
         const systemPrompt = getUserTypePrompt(userType);
-        
-        // Use the latest Gemini Pro model with fallback
-        let model;
-        let lastError;
-        
-        const candidateModels = [
-            "gemini-2.5-flash",
-            "gemini-1.5-flash", 
-            "gemini-1.0-pro"
-        ];
-        
-        for (const modelId of candidateModels) {
-            try {
-                console.log(`Trying model: ${modelId}`);
-                model = genAI.getGenerativeModel({ model: modelId });
-                console.log(`Successfully initialized model: ${modelId}`);
-                break;
-            } catch (err) {
-                console.log(`Model ${modelId} initialization failed:`, err.message);
-                lastError = err;
-                model = undefined;
-            }
-        }
-        
-        if (!model) {
-            console.error('All models failed to initialize:', lastError);
-            return res.status(500).json({
-                error: 'AI service is temporarily unavailable. Please try again later.',
-                details: lastError ? lastError.message : 'All models failed to initialize'
-            });
-        }
         
         // Combine system prompt and user question
         const fullPrompt = `${systemPrompt}\n\nUser Question: ${question}`;
         
         try {
-            const result = await model.generateContent(fullPrompt);
-            const response = await result.response;
-            const answer = response.text();
+            const answer = await generateText(fullPrompt);
 
             res.json({
                 answer: answer,

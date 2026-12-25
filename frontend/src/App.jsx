@@ -1,91 +1,43 @@
 import React from 'react';
 import { BrowserRouter as Router, Route, Routes, Navigate } from 'react-router-dom';
-import { jwtDecode } from 'jwt-decode';
-
-// Updated imports with .jsx extension
 import Landing from './pages/Landing.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
+import { ForgotPassword, ResetPassword, VerifyEmail } from './pages/AccountPages.jsx';
 import ProfilePage from './pages/ProfilePage.jsx';
-import Layout from './components/Layout.jsx';
 import StudentDashboard from './components/StudentDashboard.jsx';
 import UGDashboard from './components/UG_Dashboard.jsx';
 import PGDashboard from './components/PG_Dashboard.jsx';
 import AdminDashboard from './components/AdminDashboard.jsx';
+import { getUser } from './ui/session.js';
+import { Toasts } from './ui/index.jsx';
 
-const PrivateRoute = ({ children }) => {
-    const token = localStorage.getItem('token');
-    return token ? children : <Navigate to="/login" />;
-};
+const DASHBOARDS = { student: StudentDashboard, ug: UGDashboard, pg: PGDashboard, admin: AdminDashboard };
 
 const Dashboard = () => {
-    const token = localStorage.getItem('token');
-    if (!token) return <Navigate to="/login" />;
-
-    try {
-        const decoded = jwtDecode(token);
-        const userRole = decoded.user.role;
-
-        let DashboardComponent;
-        switch (userRole) {
-            case 'student': DashboardComponent = StudentDashboard; break;
-            case 'ug': DashboardComponent = UGDashboard; break;
-            case 'pg': DashboardComponent = PGDashboard; break;
-            case 'admin': DashboardComponent = AdminDashboard; break;
-            default: return <Navigate to="/login" />;
-        }
-
-        return (
-            <Layout>
-                <DashboardComponent />
-            </Layout>
-        );
-    } catch (error) {
-        console.error('Error decoding token:', error);
-        localStorage.removeItem('token');
-        return <Navigate to="/login" />;
-    }
+    const View = DASHBOARDS[getUser()?.role];
+    return View ? <View /> : <Navigate to="/login" replace />;
 };
 
-function App() {
-    const token = localStorage.getItem('token');
-    
-    return (
-        <Router>
-            <Routes>
-                {/* Public Routes */}
-                <Route path="/" element={<Landing />} />
-                <Route path="/login" element={<Login />} />
-                <Route path="/register" element={<Register />} />
-                
-                {/* Protected Routes */}
-                <Route 
-                    path="/dashboard" 
-                    element={
-                        <PrivateRoute>
-                            <Dashboard />
-                        </PrivateRoute>
-                    } 
-                />
-                <Route 
-                    path="/profile" 
-                    element={
-                        <PrivateRoute>
-                            <Layout>
-                                <ProfilePage />
-                            </Layout>
-                        </PrivateRoute>
-                    } 
-                />
-                
-                {/* Fallback Routes */}
-                <Route 
-                    path="*" 
-                    element={<Navigate to={token ? "/dashboard" : "/"} />} 
-                />
-            </Routes>
-        </Router>
-    );
-}
+const PrivateRoute = ({ children }) => (getUser() ? children : <Navigate to="/login" replace />);
+
+const Fallback = () => <Navigate to={getUser() ? '/dashboard' : '/'} replace />;
+
+const App = () => (
+    <Router>
+        <Routes>
+            <Route path="/" element={<Landing />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Register />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
+            <Route path="/verify-email" element={<VerifyEmail />} />
+            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/profile" element={<PrivateRoute><ProfilePage /></PrivateRoute>} />
+            <Route path="*" element={<Fallback />} />
+        </Routes>
+        <Toasts />
+    </Router>
+);
 
 export default App;

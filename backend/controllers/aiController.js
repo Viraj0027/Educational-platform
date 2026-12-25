@@ -1,6 +1,4 @@
-const { GoogleGenerativeAI } = require('@google/generative-ai');
-
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+const { generateText, generateJson } = require('../utils/gemini');
 
 // Function to explain a general concept
 exports.explainConcept = async (req, res) => {
@@ -8,40 +6,10 @@ exports.explainConcept = async (req, res) => {
     if (!concept) return res.status(400).json({ msg: 'Concept is required' });
 
     try {
-        // Try multiple Gemini models, starting with the most reliable ones
-        const candidateModels = [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
-            "gemini-1.5-flash",
-            "gemini-1.0-pro"
-        ];
-        
-        let model;
-        let lastError;
-        
-        for (const modelId of candidateModels) {
-            try {
-                console.log(`Trying model: ${modelId}`);
-                model = genAI.getGenerativeModel({ model: modelId });
-                // Quick test without waiting for response
-                model.generateContent("test").catch(() => {}); // Fire and forget
-                console.log(`Successfully connected to model: ${modelId}`);
-                break;
-            } catch (err) {
-                console.log(`Model ${modelId} failed:`, err.message);
-                lastError = err;
-                model = undefined;
-            }
-        }
-        
-        if (!model) {
-            return res.status(500).send('No working Gemini model found. Please check your API key.');
-        }
-        const result = await model.generateContent(`Explain the concept of "${concept}" in a simple and concise way for a university student.`);
-        const response = await result.response;
-        const explanation = response.text();
+        const explanation = await generateText(`Explain the concept of "${concept}" in a simple and concise way for a university student.`);
         res.json(explanation);
     } catch (error) {
+        console.error('AI request failed:', error.message);
         res.status(500).send('Failed to fetch explanation from AI');
     }
 };
@@ -54,35 +22,6 @@ exports.generateSchoolQuiz = async (req, res) => {
     }
 
     try {
-        // Use the latest Gemini Pro model
-        const candidateModels = [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
-            "gemini-1.5-flash",
-            "gemini-1.0-pro"
-        ];
-        
-        let model;
-        let lastError;
-        
-        for (const modelId of candidateModels) {
-            try {
-                console.log(`Trying model: ${modelId}`);
-                model = genAI.getGenerativeModel({ model: modelId });
-                await model.generateContent("test");
-                console.log(`Successfully connected to model: ${modelId}`);
-                break;
-            } catch (err) {
-                console.log(`Model ${modelId} failed:`, err.message);
-                lastError = err;
-                model = undefined;
-            }
-        }
-        
-        if (!model) {
-            return res.status(500).json({ error: 'No working Gemini model found. Please check your API key.' });
-        }
-
         const prompt = `Create a quiz for ${grade} students studying ${subject} on the topic "${topic}". 
         
         Requirements:
@@ -109,13 +48,7 @@ exports.generateSchoolQuiz = async (req, res) => {
             ]
         }`;
 
-        const result = await model.generateContent(prompt);
-        const response = await result.response;
-        const text = response.text();
-        
-        // Clean and parse the JSON response
-        const cleanedText = text.replace(/```json\n?|\n?```/g, '').trim();
-        const quizData = JSON.parse(cleanedText);
+        const quizData = await generateJson(prompt);
         
         res.json(quizData);
     } catch (error) {
@@ -137,40 +70,10 @@ exports.getAcademicInsight = async (req, res) => {
     Keep your response concise, friendly, and under 50 words. Format it as a single paragraph.`;
 
     try {
-        // Try multiple Gemini models, starting with the most reliable ones
-        const candidateModels = [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
-            "gemini-1.5-flash",
-            "gemini-1.0-pro"
-        ];
-        
-        let model;
-        let lastError;
-        
-        for (const modelId of candidateModels) {
-            try {
-                console.log(`Trying model: ${modelId}`);
-                model = genAI.getGenerativeModel({ model: modelId });
-                // Quick test without waiting for response
-                model.generateContent("test").catch(() => {}); // Fire and forget
-                console.log(`Successfully connected to model: ${modelId}`);
-                break;
-            } catch (err) {
-                console.log(`Model ${modelId} failed:`, err.message);
-                lastError = err;
-                model = undefined;
-            }
-        }
-        
-        if (!model) {
-            return res.status(500).send('No working Gemini model found. Please check your API key.');
-        }
-        const result = await model.generateContent(prompt);
-        const response = await result.response;
-        const insight = response.text();
+        const insight = await generateText(prompt);
         res.json({ insight });
     } catch (error) {
+        console.error('AI request failed:', error.message);
         res.status(500).send('Failed to generate academic insight.');
     }
 };
@@ -194,40 +97,10 @@ exports.getAttendancePrediction = async (req, res) => {
     const prompt = `Based on the following analysis: "${advice}", generate a short, encouraging, and predictive insight for a student. Frame it as a forecast. Keep it under 30 words.`;
 
     try {
-        // Try multiple Gemini models, starting with the most reliable ones
-        const candidateModels = [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
-            "gemini-1.5-flash",
-            "gemini-1.0-pro"
-        ];
-        
-        let model;
-        let lastError;
-        
-        for (const modelId of candidateModels) {
-            try {
-                console.log(`Trying model: ${modelId}`);
-                model = genAI.getGenerativeModel({ model: modelId });
-                // Quick test without waiting for response
-                model.generateContent("test").catch(() => {}); // Fire and forget
-                console.log(`Successfully connected to model: ${modelId}`);
-                break;
-            } catch (err) {
-                console.log(`Model ${modelId} failed:`, err.message);
-                lastError = err;
-                model = undefined;
-            }
-        }
-        
-        if (!model) {
-            return res.status(500).send('No working Gemini model found. Please check your API key.');
-        }
-        const result = await model.generateContent(prompt);
-        const response = await result.response;
-        const prediction = response.text();
+        const prediction = await generateText(prompt);
         res.json({ prediction });
     } catch (error) {
+        console.error('AI request failed:', error.message);
         res.status(500).send('Failed to generate prediction.');
     }
 };
@@ -243,40 +116,10 @@ exports.generatePersonalizedQuiz = async (req, res) => {
     Do not include any text outside of the JSON array.`;
 
     try {
-        // Try multiple Gemini models, starting with the most reliable ones
-        const candidateModels = [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
-            "gemini-1.5-flash",
-            "gemini-1.0-pro"
-        ];
-        
-        let model;
-        let lastError;
-        
-        for (const modelId of candidateModels) {
-            try {
-                console.log(`Trying model: ${modelId}`);
-                model = genAI.getGenerativeModel({ model: modelId });
-                // Quick test without waiting for response
-                model.generateContent("test").catch(() => {}); // Fire and forget
-                console.log(`Successfully connected to model: ${modelId}`);
-                break;
-            } catch (err) {
-                console.log(`Model ${modelId} failed:`, err.message);
-                lastError = err;
-                model = undefined;
-            }
-        }
-        
-        if (!model) {
-            return res.status(500).send('No working Gemini model found. Please check your API key.');
-        }
-        const result = await model.generateContent(prompt);
-        const response = await result.response;
-        const jsonResponse = JSON.parse(response.text());
+        const jsonResponse = await generateJson(prompt);
         res.json(jsonResponse);
     } catch (error) {
+        console.error('AI request failed:', error.message);
         res.status(500).send('Failed to generate AI quiz.');
     }
 };
@@ -291,40 +134,10 @@ exports.getRecommendations = async (req, res) => {
     Do not include text outside the JSON object.`;
 
     try {
-        // Try multiple Gemini models, starting with the most reliable ones
-        const candidateModels = [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
-            "gemini-1.5-flash",
-            "gemini-1.0-pro"
-        ];
-        
-        let model;
-        let lastError;
-        
-        for (const modelId of candidateModels) {
-            try {
-                console.log(`Trying model: ${modelId}`);
-                model = genAI.getGenerativeModel({ model: modelId });
-                // Quick test without waiting for response
-                model.generateContent("test").catch(() => {}); // Fire and forget
-                console.log(`Successfully connected to model: ${modelId}`);
-                break;
-            } catch (err) {
-                console.log(`Model ${modelId} failed:`, err.message);
-                lastError = err;
-                model = undefined;
-            }
-        }
-        
-        if (!model) {
-            return res.status(500).send('No working Gemini model found. Please check your API key.');
-        }
-        const result = await model.generateContent(prompt);
-        const response = await result.response;
-        const jsonResponse = JSON.parse(response.text());
+        const jsonResponse = await generateJson(prompt);
         res.json(jsonResponse);
     } catch (error) {
+        console.error('AI request failed:', error.message);
         res.status(500).send('Failed to generate AI recommendations.');
     }
 };
@@ -347,40 +160,10 @@ exports.generateStudyPlan = async (req, res) => {
     3. Keep it encouraging and under 100 words. Format as a single string.`;
 
     try {
-        // Try multiple Gemini models, starting with the most reliable ones
-        const candidateModels = [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
-            "gemini-1.5-flash",
-            "gemini-1.0-pro"
-        ];
-        
-        let model;
-        let lastError;
-        
-        for (const modelId of candidateModels) {
-            try {
-                console.log(`Trying model: ${modelId}`);
-                model = genAI.getGenerativeModel({ model: modelId });
-                // Quick test without waiting for response
-                model.generateContent("test").catch(() => {}); // Fire and forget
-                console.log(`Successfully connected to model: ${modelId}`);
-                break;
-            } catch (err) {
-                console.log(`Model ${modelId} failed:`, err.message);
-                lastError = err;
-                model = undefined;
-            }
-        }
-        
-        if (!model) {
-            return res.status(500).send('No working Gemini model found. Please check your API key.');
-        }
-        const result = await model.generateContent(prompt);
-        const response = await result.response;
-        const plan = response.text();
+        const plan = await generateText(prompt);
         res.json({ plan });
     } catch (error) {
+        console.error('AI request failed:', error.message);
         res.status(500).send('Failed to generate study plan.');
     }
 };
@@ -396,40 +179,10 @@ exports.enhanceResume = async (req, res) => {
     Format your response as a single string with each suggestion on a new line, starting with a bullet point (•).`;
 
     try {
-        // Try multiple Gemini models, starting with the most reliable ones
-        const candidateModels = [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
-            "gemini-1.5-flash",
-            "gemini-1.0-pro"
-        ];
-        
-        let model;
-        let lastError;
-        
-        for (const modelId of candidateModels) {
-            try {
-                console.log(`Trying model: ${modelId}`);
-                model = genAI.getGenerativeModel({ model: modelId });
-                // Quick test without waiting for response
-                model.generateContent("test").catch(() => {}); // Fire and forget
-                console.log(`Successfully connected to model: ${modelId}`);
-                break;
-            } catch (err) {
-                console.log(`Model ${modelId} failed:`, err.message);
-                lastError = err;
-                model = undefined;
-            }
-        }
-        
-        if (!model) {
-            return res.status(500).send('No working Gemini model found. Please check your API key.');
-        }
-        const result = await model.generateContent(prompt);
-        const response = await result.response;
-        const feedback = response.text();
+        const feedback = await generateText(prompt);
         res.json({ feedback });
     } catch (error) {
+        console.error('AI request failed:', error.message);
         res.status(500).send('Failed to enhance resume.');
     }
 };
@@ -439,40 +192,10 @@ exports.getInterviewQuestion = async (req, res) => {
     const prompt = `You are a mock interviewer. Generate one common behavioral interview question for a software development intern role. For example: "Tell me about a challenging project you worked on."`;
 
     try {
-        // Try multiple Gemini models, starting with the most reliable ones
-        const candidateModels = [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
-            "gemini-1.5-flash",
-            "gemini-1.0-pro"
-        ];
-        
-        let model;
-        let lastError;
-        
-        for (const modelId of candidateModels) {
-            try {
-                console.log(`Trying model: ${modelId}`);
-                model = genAI.getGenerativeModel({ model: modelId });
-                // Quick test without waiting for response
-                model.generateContent("test").catch(() => {}); // Fire and forget
-                console.log(`Successfully connected to model: ${modelId}`);
-                break;
-            } catch (err) {
-                console.log(`Model ${modelId} failed:`, err.message);
-                lastError = err;
-                model = undefined;
-            }
-        }
-        
-        if (!model) {
-            return res.status(500).send('No working Gemini model found. Please check your API key.');
-        }
-        const result = await model.generateContent(prompt);
-        const response = await result.response;
-        const question = response.text();
+        const question = await generateText(prompt);
         res.json({ question });
     } catch (error) {
+        console.error('AI request failed:', error.message);
         res.status(500).send('Failed to generate interview question.');
     }
 };

@@ -1,206 +1,81 @@
-const { GoogleGenerativeAI } = require('@google/generative-ai');
+const { generateJson } = require('../utils/gemini');
+const { findMissed } = require('../utils/progress');
 
-// Configure Gemini AI with fallback models
-const candidateModels = [
-    'gemini-2.5-flash',
-    'gemini-1.5-flash', 
-    'gemini-1.0-pro'
-];
+const LETTER = /^\(?([A-D])[).:]\s+/;
 
-const getAvailableModel = async () => {
-    console.log('Initializing AI model...');
-    console.log('API Key available:', !!process.env.GEMINI_API_KEY);
-    
-    if (!process.env.GEMINI_API_KEY) {
-        throw new Error('GEMINI_API_KEY not found in environment variables');
+const shuffle = list => {
+    const out = [...list];
+    for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [out[i], out[j]] = [out[j], out[i]];
     }
-    
-    try {
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        console.log('GoogleGenerativeAI instance created');
-        
-        // Try gemini-2.5-flash first
-        const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
-        console.log('Using AI model: gemini-2.5-flash');
-        return { genAI, model };
-    } catch (error) {
-        console.warn('gemini-2.5-flash failed:', error.message);
-        try {
-            const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-            const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-            console.log('Using AI model: gemini-1.5-flash');
-            return { genAI, model };
-        } catch (fallbackError) {
-            console.warn('gemini-1.5-flash failed:', fallbackError.message);
-            try {
-                const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-                const model = genAI.getGenerativeModel({ model: 'gemini-1.0-pro' });
-                console.log('Using AI model: gemini-1.0-pro');
-                return { genAI, model };
-            } catch (finalError) {
-                console.error('All AI models failed:', finalError.message);
-                throw new Error('All AI models are unavailable');
-            }
-        }
-    }
+    return out;
 };
 
-// Fallback quiz generation
-const generateFallbackQuiz = (standard, subject, topic, difficulty, numQuestions) => {
-    const questions = [];
-    
-    for (let i = 1; i <= numQuestions; i++) {
-        questions.push({
-            question: `What is the main concept of ${topic} in ${subject} for Class ${standard}?`,
-            options: [
-                `Option A for ${topic}`,
-                `Option B for ${topic}`,
-                `Option C for ${topic}`,
-                `Option D for ${topic}`
-            ],
-            correctAnswer: `Option A for ${topic}`,
-            explanation: `This is a sample question about ${topic} in ${subject} for Class ${standard} students.`
-        });
+// The AI tends to put the right answer first and sometimes adds "A)" to options.
+// Remove the letters, shuffle, and return null when the answer matches no option.
+const cleanQuestion = q => {
+    if (!q || !q.question || !Array.isArray(q.options) || q.options.length < 2) return null;
+    let options = q.options.map(o => String(o).trim());
+    let answer = String(q.correctAnswer ?? '').trim();
+
+    if (!options.includes(answer)) {
+        const letter = answer.match(/^\(?([A-D])(?:[).:]|$)/);
+        const byLetter = letter && options[letter[1].charCodeAt(0) - 65];
+        answer = options.find(o => o.replace(LETTER, '') === answer) || byLetter;
+        if (!answer) return null;
     }
-    
+    if (options.every(o => LETTER.test(o))) {
+        options = options.map(o => o.replace(LETTER, ''));
+        answer = answer.replace(LETTER, '');
+    }
     return {
-        title: `${subject} Quiz - ${topic}`,
-        description: `A ${difficulty} level quiz on ${topic} for Class ${standard} students`,
-        questions: questions
+        question: String(q.question),
+        options: shuffle([...new Set(options)]),
+        correctAnswer: answer,
+        explanation: String(q.explanation || '')
     };
 };
 
 exports.generateQuiz = async (req, res) => {
-    try {
-        console.log('=== QUIZ GENERATION START ===');
-        console.log('Quiz generation request received:', req.body);
-        
-        const { standard, subject, topic, difficulty, numQuestions } = req.body;
+    const { standard, subject, topic, difficulty = 'medium', practice } = req.body;
+    const count = Math.min(20, Math.max(1, parseInt(req.body.numQuestions, 10) || 5));
 
-        if (!standard || !subject || !topic) {
-            console.log('Missing required fields:', { standard, subject, topic });
-            return res.status(400).json({ 
-                error: 'Standard, subject, and topic are required' 
-            });
-        }
-
-        console.log('All required fields present, proceeding...');
-        console.log('Getting AI model...');
-        let quiz;
-        
-        try {
-            console.log('Attempting to get AI model...');
-            const { genAI, model } = await getAvailableModel();
-            console.log('AI model obtained successfully');
-
-            // Create a comprehensive prompt for quiz generation
-            const prompt = `Generate a ${difficulty} level quiz for Class ${standard} students on ${subject} - ${topic}.
-
-Requirements:
-- Create exactly ${numQuestions} multiple choice questions
-- Each question should have 4 options (A, B, C, D)
-- Include the correct answer for each question
-- Make questions age-appropriate for Class ${standard}
-- Cover the topic: ${topic}
-- Difficulty level: ${difficulty}
-
-Format the response as a JSON object with this structure:
-{
-  "title": "Quiz Title",
-  "description": "Brief description",
-  "questions": [
-    {
-      "question": "Question text?",
-      "options": ["Option A", "Option B", "Option C", "Option D"],
-      "correctAnswer": "Option A",
-      "explanation": "Brief explanation of the correct answer"
+    if (!standard || !subject || !topic) {
+        return res.status(400).json({ error: 'Level, subject and topic are required' });
     }
-  ]
-}
 
-Generate the quiz now:`;
+    const audience = /^\d+$/.test(standard) ? `Class ${standard}` : standard;
 
-            console.log('Generating quiz with AI...');
-            const result = await model.generateContent(prompt);
-            const response = await result.response;
-            const quizData = response.text();
-            
-            console.log('AI response received, length:', quizData.length);
-            console.log('Raw AI response:', quizData.substring(0, 200) + '...');
+    try {
+        const missed = practice ? await findMissed(req.user.id, subject, topic) : [];
+        const focus = missed.length > 0
+            ? `\nThis student recently got these questions wrong:\n${missed.map(q => `- ${q.question} (correct answer: ${q.correctAnswer})`).join('\n')}\nWrite new questions that practise the same ideas in a different way. Do not repeat the questions above. Explain each answer clearly.\n`
+            : '';
+        const quiz = await generateJson(`Write a ${difficulty} multiple choice quiz for ${audience} students.
+Subject: ${subject}
+Topic: ${topic}
+${focus}
+Write exactly ${count} questions, each with 4 different options and one correct answer. Suit the wording and depth to the level.
+Do not number or letter the options, and do not refer to options by letter in the explanation.
+Return only JSON:
+{"title": "short title", "description": "one sentence", "questions": [{"question": "", "options": ["", "", "", ""], "correctAnswer": "exact text of the correct option", "explanation": "one or two sentences"}]}`);
 
-            // Parse the JSON response
-            try {
-                // Clean the response to extract JSON
-                const jsonMatch = quizData.match(/\{[\s\S]*\}/);
-                if (jsonMatch) {
-                    console.log('Found JSON in response, parsing...');
-                    quiz = JSON.parse(jsonMatch[0]);
-                    console.log('Successfully parsed quiz:', quiz.title);
-                } else {
-                    console.error('No valid JSON found in response');
-                    throw new Error('No valid JSON found in response');
-                }
-            } catch (parseError) {
-                console.error('Error parsing AI response:', parseError);
-                console.error('Raw response was:', quizData);
-                throw new Error('Failed to parse AI response');
-            }
-        } catch (aiError) {
-            console.warn('AI generation failed, using fallback:', aiError.message);
-            console.warn('AI Error details:', aiError);
-            quiz = generateFallbackQuiz(standard, subject, topic, difficulty, numQuestions);
-            console.log('Using fallback quiz generation');
-        }
+        const questions = (Array.isArray(quiz.questions) ? quiz.questions : []).map(cleanQuestion).filter(Boolean).slice(0, count);
+        if (questions.length === 0) throw new Error('AI returned no usable questions');
 
-        // Validate the quiz structure
-        if (!quiz.title || !quiz.questions || !Array.isArray(quiz.questions)) {
-            return res.status(500).json({ 
-                error: 'Invalid quiz format generated. Please try again.' 
-            });
-        }
-
-        // Add metadata
-        quiz.standard = standard;
-        quiz.subject = subject;
-        quiz.topic = topic;
-        quiz.difficulty = difficulty;
-        quiz.createdAt = new Date();
-
-        console.log('Quiz generated successfully:', quiz.title);
-        res.json(quiz);
-
-    } catch (error) {
-        console.error('=== QUIZ GENERATION ERROR ===');
-        console.error('Quiz generation error:', error);
-        console.error('Error message:', error.message);
-        console.error('Error stack:', error.stack);
-        console.error('Error type:', error.constructor.name);
-        
-        // Always try to use fallback first
-        try {
-            console.log('Attempting fallback quiz generation...');
-            const fallbackQuiz = generateFallbackQuiz(standard, subject, topic, difficulty, numQuestions);
-            console.log('Fallback quiz generated successfully');
-            return res.json(fallbackQuiz);
-        } catch (fallbackError) {
-            console.error('Fallback also failed:', fallbackError);
-        }
-        
-        if (error.message.includes('No AI models available')) {
-            return res.status(503).json({ 
-                error: 'AI service temporarily unavailable. Please try again later.' 
-            });
-        }
-        
-        if (error.message.includes('API key')) {
-            return res.status(500).json({ 
-                error: 'AI service configuration error. Please contact support.' 
-            });
-        }
-        
-        res.status(500).json({ 
-            error: 'Failed to generate quiz. Please try again.',
-            details: error.message
+        res.json({
+            title: String(quiz.title || `${subject}: ${topic}`),
+            description: String(quiz.description || ''),
+            questions,
+            standard,
+            subject,
+            topic,
+            difficulty,
+            createdAt: new Date()
         });
+    } catch (err) {
+        console.error('Quiz generation error:', err.message);
+        res.status(503).json({ error: 'The quiz could not be created right now. Please try again in a minute.' });
     }
 };

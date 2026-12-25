@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const auth = require('../middleware/auth');
+const { checkAuth: auth } = require('../middleware/auth');
 const materialController = require('../controllers/materialController');
 
 // Upload material (teachers only) - temporarily disabled

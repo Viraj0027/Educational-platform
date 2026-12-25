@@ -11,7 +11,7 @@ const { checkAuth, authorize } = require('../middleware/auth');
 router.get('/student', checkAuth, getCoursesByClass);
 
 // Get all courses (for teachers and admin)
-router.get('/all', checkAuth, authorize(['teacher', 'admin']), getAllCourses);
+router.get('/all', checkAuth, authorize('teacher', 'admin'), getAllCourses);
 
 // Use the destructured functions as separate arguments
 router.get('/', checkAuth, getCourses);

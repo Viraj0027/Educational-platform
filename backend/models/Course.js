@@ -9,7 +9,8 @@ const CourseSchema = new mongoose.Schema({
     semester: { type: String, required: true },
     year: { type: String, required: true },
     progress: { type: Number, default: 0, min: 0, max: 100 },
-    examDate: { type: Date, default: null }
+    examDate: { type: Date, default: null },
+    createdAt: { type: Date, default: Date.now }
 });
 
 CourseSchema.statics.seed = async function() {

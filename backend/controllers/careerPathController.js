@@ -1,13 +1,4 @@
-const { GoogleGenerativeAI } = require("@google/generative-ai");
-
-// Initialize Gemini AI
-const getGeminiInstance = () => {
-    if (!process.env.GEMINI_API_KEY) {
-        throw new Error('GEMINI_API_KEY is not set');
-    }
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-    return genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-};
+const { generateJson } = require('../utils/gemini');
 
 exports.getRecommendations = async (req, res) => {
     try {
@@ -145,33 +136,7 @@ IMPORTANT GUIDELINES:
 8. Make recommendations challenging but achievable based on CGPA`;
 
         console.log('Sending comprehensive prompt to Gemini AI...');
-        const model = getGeminiInstance();
-        const result = await model.generateContent(comprehensivePrompt);
-        const aiResponse = result.response.text();
-
-        console.log('AI Response received, parsing...');
-
-        // Parse AI response
-        let recommendations = {};
-        try {
-            recommendations = JSON.parse(aiResponse);
-        } catch (parseError) {
-            console.error('JSON Parse Error:', parseError.message);
-            console.log('Raw AI Response:', aiResponse.substring(0, 500));
-            
-            // Try to extract JSON from the response
-            const jsonMatch = aiResponse.match(/\{[\s\S]*\}/);
-            if (jsonMatch) {
-                try {
-                    recommendations = JSON.parse(jsonMatch[0]);
-                } catch (retryError) {
-                    console.error('Retry parse failed:', retryError.message);
-                    throw new Error('Failed to parse AI recommendations. Please try again.');
-                }
-            } else {
-                throw new Error('No valid JSON found in AI response');
-            }
-        }
+        const recommendations = await generateJson(comprehensivePrompt, { timeout: 120000 });
 
         // Validate response has required fields
         if (!recommendations.programs || !Array.isArray(recommendations.programs)) {

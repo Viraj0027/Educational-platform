@@ -1,0 +1,9 @@
+node_modules/
+.env
+dist/
+backend/.local-db/
+backend/uploads/
+
+.vercel
+.env*
+!.env.example

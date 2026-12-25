@@ -51,19 +51,9 @@ exports.getCoursesByClass = async (req, res) => {
         // Filter courses by class (extract class number from course name)
         const courses = await Course.find({});
         
-        // Filter courses that match the student's class
-        const filteredCourses = courses.filter(course => {
-            const courseName = course.name.toLowerCase();
-            const classNumber = userClass.toString();
-            
-            // Check if course name contains the class number
-            // Look for patterns like "class 1", "-1", "class1", etc.
-            const matches = courseName.includes(`class ${classNumber}`) || 
-                           courseName.includes(`-${classNumber}`) ||
-                           courseName.includes(`class${classNumber}`);
-            
-            return matches;
-        });
+        // Match "Class 1" but not "Class 10"
+        const classPattern = new RegExp(`(class ?|-)${parseInt(userClass, 10)}(?!\\d)`, 'i');
+        const filteredCourses = courses.filter(course => classPattern.test(course.name));
 
         res.json(filteredCourses);
     } catch (err) {

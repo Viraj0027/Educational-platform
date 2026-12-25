@@ -1,0 +1,30 @@
+.auth { display: grid; grid-template-columns: minmax(320px, .8fr) 1.2fr; min-height: 100vh; min-height: 100dvh; }
+.auth-aside { --logo-second: var(--lovebird-bright); position: relative; overflow: hidden; isolation: isolate; display: flex; flex-direction: column; justify-content: space-between; padding: clamp(1.5rem, 4vw, 3rem); background: var(--lovebird-deep); color: #fff; }
+.auth-aside::after { content: ''; position: absolute; z-index: -1; right: -22%; bottom: -14%; width: 85%; aspect-ratio: 1; background: var(--rose); border-radius: 50% 50% 0 50%; }
+.auth-aside p { font: 650 clamp(1.8rem, 3vw, 2.8rem)/1.08 var(--display); letter-spacing: -.03em; max-width: 11em; text-wrap: balance; margin-bottom: 2rem; }
+.auth-main { display: grid; place-items: center; padding: 2rem 1.25rem; }
+.auth-form { width: min(460px, 100%); display: grid; gap: .5rem; }
+.auth-form h1 { font-size: clamp(2rem, 4vw, 2.6rem); letter-spacing: -.035em; }
+.auth-form form { display: grid; gap: 1.1rem; margin-top: 1.4rem; }
+.auth-form .form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+.auth-switch { margin-top: 1.2rem; }
+.auth-switch a:not(.btn) { color: var(--rose-deep); font-weight: 600; }
+.password { position: relative; }
+.password .input { padding-right: 3.2rem; }
+.password button { position: absolute; right: 2px; top: 2px; height: 42px; width: 44px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); border-radius: var(--r-sm); }
+.roles { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; }
+.roles legend { font-weight: 600; font-size: .94rem; margin-bottom: .4rem; }
+.roles label { position: relative; display: grid; place-items: center; min-height: 48px; padding: .4rem; text-align: center; font-weight: 600; font-size: .94rem; background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--r-sm); cursor: pointer; }
+.roles input { position: absolute; opacity: 0; }
+.roles label:has(:checked) { background: var(--lovebird-soft); border-color: var(--lovebird); color: var(--lovebird-deep); box-shadow: inset 0 0 0 1px var(--lovebird); }
+.roles label:has(:focus-visible) { outline: 3px solid var(--rose); outline-offset: 2px; }
+@media (max-width: 800px) {
+  .auth { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .auth-aside { padding: 1rem 1.25rem; }
+  .auth-aside p { display: none; }
+  .auth-aside::after { width: 130px; right: -20px; bottom: -70px; }
+  .auth-main { place-items: start center; }
+}
+.field-row { display: flex; justify-content: space-between; gap: 1rem; font-size: .94rem; }
+.field-row label { font-weight: 600; }
+.field-row a { color: var(--rose-deep); font-weight: 600; }
