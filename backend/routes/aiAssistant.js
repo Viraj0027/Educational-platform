@@ -3,8 +3,8 @@ const router = express.Router();
 const { askQuestion } = require('../controllers/aiAssistantController');
 const { checkAuth } = require('../middleware/auth');
 
-// AI Assistant route - temporarily removing auth for testing
-router.post('/ask', askQuestion);
+// Ask the AI assistant a question (login required)
+router.post('/ask', checkAuth, askQuestion);
 
 module.exports = router;
 
